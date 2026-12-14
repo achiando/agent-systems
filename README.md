@@ -71,8 +71,8 @@ Configuration & environment
 - Secrets and API keys are not included in the repo. Use environment variables or a `.env` file for any required keys consumed by `langgraph`, `langchain`, or other adapters.
 
 Development notes
-- The project keeps synchronous convenience wrappers in `backend.py` while running an async FastAPI server — `nest_asyncio` is applied in `app.py` to allow the sync helpers to call async MCP helpers.
-- Tests are not included; to experiment, interact with the web UI or call the API endpoints directly.
+- `app.py` manages the `psycopg_pool.ConnectionPool` and `PostgresSaver` lifecycle inside FastAPI `lifespan`, and uses synchronous `def` routes for `/api/travel` and `/api/travel/approve` so concurrent requests run in worker threads without blocking the event loop or needing `nest_asyncio`.
+- Tests are in `tests/` (unit, concurrency, HITL flow, and adversarial guardrail evaluation); run `.venv/bin/pytest -v tests/`.
 
 Contributing
 - Contributions are welcome. Please open issues or pull requests for bug fixes, documentation improvements, or new adapter examples.

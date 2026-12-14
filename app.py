@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 import traceback
 
@@ -8,15 +9,26 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from backend import run_travel_agent, resume_travel_agent
-
-# This is kept from the original project to allow the existing synchronous
-# agent functions to call async MCP helpers inside FastAPI.
-import nest_asyncio
-
-nest_asyncio.apply()
+from backend import (
+    GuardrailUnavailableError,
+    close_db_pool,
+    init_db_pool,
+    is_db_pool_ready,
+    resume_travel_agent,
+    run_travel_agent,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db_pool()
+    try:
+        yield
+    finally:
+        close_db_pool()
+
 
 app = FastAPI(
     title="TripMate AI",
@@ -25,6 +37,7 @@ app = FastAPI(
         "Human-in-the-Loop, and FastAPI Frontend"
     ),
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 app.mount(
@@ -56,8 +69,11 @@ async def home(request: Request):
     )
 
 
+# Sync `def` routes run in FastAPI's AnyIO worker threadpool rather than
+# blocking the event loop, so concurrent requests run in parallel and each
+# worker thread can call `asyncio.run(...)` natively without `nest_asyncio`.
 @app.post("/api/travel")
-async def travel_planner(request_data: TravelRequest):
+def travel_planner(request_data: TravelRequest):
     try:
         user_message = request_data.message.strip()
 
@@ -82,6 +98,15 @@ async def travel_planner(request_data: TravelRequest):
             }
         )
 
+    except GuardrailUnavailableError as exc:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "success": False,
+                "error": str(exc),
+            },
+        )
+
     except Exception as exc:
         print("ERROR:", exc)
         traceback.print_exc()
@@ -96,7 +121,7 @@ async def travel_planner(request_data: TravelRequest):
 
 
 @app.post("/api/travel/approve")
-async def approve_travel_plan(request_data: ApprovalRequest):
+def approve_travel_plan(request_data: ApprovalRequest):
     try:
         if not request_data.approved and not request_data.feedback.strip():
             return JSONResponse(
@@ -138,6 +163,7 @@ async def health_check():
     return {
         "status": "ok",
         "message": "TripMate AI API is running",
+        "db_pool_ready": is_db_pool_ready(),
         "features": [
             "supervisor_agent",
             "input_guardrail",

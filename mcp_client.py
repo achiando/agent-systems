@@ -65,10 +65,28 @@ def _subprocess_env(**updates: str | None) -> dict[str, str]:
 # LLM
 # =========================================================
 
-llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    api_key=_require_env("GROQ_API_KEY", GROQ_API_KEY),
+llm: ChatGroq | None = (
+    ChatGroq(
+        model="llama-3.3-70b-versatile",
+        api_key=GROQ_API_KEY,
+    )
+    if GROQ_API_KEY
+    else None
 )
+
+
+def _get_llm() -> ChatGroq:
+    global llm
+    if llm is None:
+        api_key = _require_env(
+            "GROQ_API_KEY",
+            os.getenv("GROQ_API_KEY"),
+        )
+        llm = ChatGroq(
+            model="llama-3.3-70b-versatile",
+            api_key=api_key,
+        )
+    return llm
 
 
 # =========================================================
@@ -308,7 +326,7 @@ Return only the destination name.
 Do not add any explanation.
 """
 
-    response = llm.invoke(prompt)
+    response = _get_llm().invoke(prompt)
 
     destination = str(
         response.content
